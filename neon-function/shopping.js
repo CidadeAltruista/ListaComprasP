@@ -11,6 +11,8 @@ export function update(state,action,data,user){
     const item=state.items.find(x=>x.id===data.id);if(!item)throw Error('Artigo não encontrado.');
     if(action==='cart'){if(!item.needed)throw Error('Artigo não está na lista.');item.inCart=!!data.inCart}else{item.needed=!!data.needed;item.inCart=false}
     item.updatedBy=user;item.updatedAt=now;
+  }else if(action==='finishCart'){
+    for(const item of state.items)if(item.needed&&item.inCart){item.needed=false;item.inCart=false;item.updatedBy=user;item.updatedAt=now}
   }else if(action==='delete'){state.items=state.items.filter(x=>x.id!==data.id)}
   else if(['addOption','renameOption','deleteOption'].includes(action)){
     if(!['categories','stores'].includes(data.kind))throw Error('Tipo inválido.');const list=state[data.kind];
