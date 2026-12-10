@@ -71,8 +71,8 @@ function renderItems(){
   const missingCount=filtered.filter(x=>x.needed&&!x.inCart).length;
   const cartCount=filtered.filter(x=>x.needed&&x.inCart).length;
   const missing=$('#count');missing.classList.add('count-missing');missing.textContent=`Em falta: ${missingCount}`;missing.title='Artigos em falta';missing.setAttribute('aria-label',`${missingCount} artigos em falta`);
-  let cart=$('#countCart');if(!cart){cart=document.createElement('span');cart.id='countCart';cart.className='count count-cart';missing.after(cart)}cart.textContent=`No carrinho: ${cartCount}`;cart.title='Artigos no carrinho';cart.setAttribute('aria-label',`${cartCount} artigos no carrinho`);
-  let finish=$('#finishShopping');if(!finish){finish=document.createElement('button');finish.id='finishShopping';finish.type='button';finish.className='finish-shopping';finish.textContent='Compras finalizadas';finish.title='Marcar todos os artigos no carrinho como já não fazem falta';cart.after(finish);finish.onclick=async()=>{if(finish.disabled)return;finish.disabled=true;const ok=await action('finishCart',{});if(ok)toast('Compras finalizadas.');finish.disabled=false}}
+  let cart=$('#countCart');if(!cart){cart=document.createElement('span');cart.id='countCart';cart.className='count count-cart';missing.after(cart)}let cartText=cart.querySelector('.cart-count-text');if(!cartText){cartText=document.createElement('span');cartText.className='cart-count-text';cart.prepend(cartText)}cartText.textContent=`No carrinho: ${cartCount}`;cart.title='Artigos no carrinho';cart.setAttribute('aria-label',`${cartCount} artigos no carrinho`);
+  let finish=$('#finishShopping');if(!finish){finish=document.createElement('button');finish.id='finishShopping';finish.type='button';finish.className='finish-shopping';finish.textContent='Finalizar';finish.title='Marcar todos os artigos no carrinho como já não fazem falta';cart.append(finish);finish.onclick=async()=>{if(finish.disabled)return;finish.disabled=true;const ok=await action('finishCart',{});if(ok)toast('Compras finalizadas.');finish.disabled=false}}
   finish.hidden=!state.items.some(x=>x.needed&&x.inCart);
   $('#otherCount').textContent=other.length;
   const old=$('#cartBar');if(old)old.remove();
@@ -90,7 +90,7 @@ function list(container,items,main){
     const fields=[[quantityIcon,'Quantidade',x.quantity,'','primary'],['€','Preço de referência',x.referencePrice,'','primary'],[personIcon,'Última alteração',x.updatedBy,userClass,'primary'],['🏪','Supermercados',x.stores.join(', '),'','secondary'],['✎','Notas',x.notes,'','secondary']];
     const detail=([icon,label,value,cls])=>`<span class="detail-value" title="${esc(label==='Última alteração'?`${label}: ${value}`:label)}"${label==='Última alteração'?` aria-label="${esc(`${label}: ${value}`)}"`:''}><span class="detail-icon${cls}" aria-hidden="true">${icon}</span>${label==='Última alteração'?'':` ${esc(value)}`}</span>`;
     const first=fields.filter(f=>f[2]&&f[4]==='primary').map(detail).join(' '),second=fields.filter(f=>f[2]&&f[4]==='secondary').map(detail).join(' ');
-    return `<div class="item ${x.inCart&&x.needed?'in-cart':''}"><button class="check state-button ${!x.needed?'state-done':x.inCart?'state-cart':'state-needed'}" data-cycle="${x.id}" aria-label="${status}; alterar estado" title="${status}">${symbol}</button><button class="itembody" data-edit="${x.id}" aria-label="Editar ${esc(x.name)}"><span class="itemname">${esc(x.name)}</span>${first?`<span class="meta item-details detail-primary">${first}</span>`:''}${second?`<span class="meta item-details detail-secondary">${second}</span>`:''}</button></div>`;
+    return `<div class="item ${x.inCart&&x.needed?'in-cart':''}" data-item-id="${x.id}"><button class="check state-button ${!x.needed?'state-done':x.inCart?'state-cart':'state-needed'}" data-cycle="${x.id}" aria-label="${status}; alterar estado" title="${status}">${symbol}</button><button class="itembody" data-edit="${x.id}" aria-label="Editar ${esc(x.name)}"><span class="itemname">${esc(x.name)}</span>${first?`<span class="meta item-details detail-primary">${first}</span>`:''}${second?`<span class="meta item-details detail-secondary">${second}</span>`:''}</button></div>`;
   }).join('')}</div></div>`).join('');
   container.querySelectorAll('[data-cycle]').forEach(b=>b.onclick=()=>changeItemState(Number(b.dataset.cycle)));
   container.querySelectorAll('[data-edit]').forEach(b=>b.onclick=()=>openEditor(state.items.find(x=>x.id===Number(b.dataset.edit))));
@@ -112,5 +112,27 @@ if(user&&(!isRemote||(linkToken&&apiBase))){
     setConnection('receiving');try{const response=await fetch(apiUrl('/api/state'),{cache:'no-store',headers:apiHeaders()});if(!response.ok)throw Error();state=await response.json();visibleGroups=null;render();toast('Lista atualizada.');finishReceiving()}
     catch{connected=false;setConnection('offline');toast('Não foi possível atualizar a lista.')}
   };
+}
+
+// Um toque longo permite apagar; gestos de deslocação e cliques normais mantêm o comportamento habitual.
+if(user&&(!isRemote||(linkToken&&apiBase))){
+  let hold=null,suppressed=null;
+  function cancelHold(){if(hold){clearTimeout(hold.timer);hold=null}}
+  document.addEventListener('pointerdown',e=>{
+    if(e.button!==0||!e.isPrimary)return;
+    const row=e.target.closest('.item[data-item-id]');if(!row)return;
+    cancelHold();const id=Number(row.dataset.itemId),x=e.clientX,y=e.clientY,pointerId=e.pointerId;
+    hold={pointerId,x,y,timer:setTimeout(async()=>{
+      hold=null;const item=state.items.find(i=>i.id===id);if(!item)return;
+      suppressed={id,until:Date.now()+2000};
+      if(confirm(`Apagar “${item.name}”?`)){if(await action('delete',{id}))toast('Artigo apagado.')}
+    },650)};
+  });
+  document.addEventListener('pointermove',e=>{if(hold&&e.pointerId===hold.pointerId&&Math.hypot(e.clientX-hold.x,e.clientY-hold.y)>10)cancelHold()},{passive:true});
+  document.addEventListener('pointerup',cancelHold);
+  document.addEventListener('pointercancel',cancelHold);
+  document.addEventListener('scroll',cancelHold,true);
+  document.addEventListener('click',e=>{const row=e.target.closest('.item[data-item-id]');if(suppressed&&row&&Number(row.dataset.itemId)===suppressed.id&&Date.now()<suppressed.until){e.preventDefault();e.stopImmediatePropagation();suppressed=null}},true);
+  document.addEventListener('contextmenu',e=>{if(e.target.closest('.item[data-item-id]'))e.preventDefault()});
 }
 
